@@ -1,8 +1,8 @@
 # ChemBart Planner: Retrosynthesis Route Planning Program with a Pre-trained LLM #
 
-Paper: Pre-print available at [ChemBart: Pre-training a Reaction Language Model for Comprehensive Synthesis Planning](https://arxiv.org/abs/2601.02915)
+Paper: Pre-print available at [[arxiv:2601.02915]ChemBart: Pre-training a Reaction Language Model for Comprehensive Synthesis Planning](https://arxiv.org/abs/2601.02915).
 
-This is the multi-step synthesis route planner based on our pre-trained LLM: ChemBart. In this program, we use our pre-trained and fine-tuned ChemBart models to generate synthesis precursors for target product molecules, and reaction information for each step like reagents, temperature, yield and so on. We use the MCTS and RL algorithms in our previous work ReSynZ([https://pubs.acs.org/doi/10.1021/acs.jctc.4c00071?ref=pdf](https://pubs.acs.org/doi/10.1021/acs.jctc.4c00071?ref=pdf)) for the selection of precursors in each synthesis step.
+This is the multi-step synthesis route planner based on our pre-trained LLM: ChemBart. In this program, we use our pre-trained and fine-tuned ChemBart models to generate synthesis precursors for target product molecules, and reaction information for each step like reagents, temperature, yield and so on. We use the MCTS and RL algorithms in our previous work [ReSynZ](https://pubs.acs.org/doi/10.1021/acs.jctc.4c00071?ref=pdf) for the selection of precursors in each synthesis step.
 
 ## Preparation ##
 
