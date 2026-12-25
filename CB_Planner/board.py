@@ -1,4 +1,5 @@
 import os, sys, json
+import traceback
 sys.path.append(os.path.dirname(os.path.abspath(__file__))+"/functions/ChemBart")
 from CB_Planner.functions.mcts_base import MCTS_BASE
 from CB_Planner.functions.nn import PV, TY
@@ -51,8 +52,12 @@ class CB_Planner():
         )
         routes = dict()
         if len(tasklist) == 1 or (not self.config["parallel"]["process_parallel"]):
-            for i in range(len(tasklist)):
-                routes.update(self.paraller_unit(pv, tasklist[i][0], i, tasklist[i][1]))
+            for i, (target, alternatives) in enumerate(tasklist):
+                try:
+                    routes.update(self.paraller_unit(pv, target, i, alternatives))
+                except Exception:
+                    print(f"Error planning target {i} ({target}), skipping", file=sys.stderr)
+                    traceback.print_exc()
         else:
             with Manager() as manager:
                 locklist = [manager.Semaphore(self.config["parallel"][key]) for key in (
@@ -66,10 +71,16 @@ class CB_Planner():
                     for i in range(len(tasklist)):
                         res.append(pool.apply_async(self.paraller_unit, (pv, tasklist[i][0], i, tasklist[i][1], train_data_lock)))
                     pool.close()
+                    for i, result in enumerate(res):
+                        try:
+                            routes.update(result.get())
+                        except Exception:
+                            print(f"Error planning target {i} ({tasklist[i][0]}), skipping", file=sys.stderr)
+                            traceback.print_exc()
                     pool.join()
-                    for i in res:
-                        routes.update(i.get())
         del pv
+        if not routes:
+            return routes
         # process answer, add other reaction info...
         ty = TY(ty_path = paths["ty_path"], dev = nn_config["temp_yield_dev"])
         ty.AddTemperatureYield(routes)

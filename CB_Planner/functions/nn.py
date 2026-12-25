@@ -2,6 +2,8 @@ from CB_Planner.functions.ChemBart.api import CBTempYield, CBRetro, CBRL
 from CB_Planner.functions.mcts_base import NODE
 from CB_Planner.functions.utils import utils
 import torch
+import sys
+import traceback
 class PV():
     def __init__(self,chembart_path, rl_path, gen_dev = "cuda:0", pro_dev = "cuda:1", agt_dev = "cuda:2", rl_dev = "cuda:3", topk = 10, topp = 0.9, sampling_method='beam', num_samples=50):
         self.backward = CBRetro(path = chembart_path, dev = gen_dev)
@@ -159,12 +161,9 @@ class TY():
                     continue
                 try:
                     routes[route_name][2][product]["temperature"], routes[route_name][2][product]["yield"] = self.model.pred(routes[route_name][2][product]["precursors"], routes[route_name][2][product]["reagents"], product) 
-                except Exception as e:
-                    # 打印错误信息及出错的数据
-                    precursors = routes[route_name][2][product]["precursors"]
-                    reagents = routes[route_name][2][product]["reagents"]
-                    print(f"Error processing {route_name}, {product} with precursors: {precursors}, reagents: {reagents}: {e}")
-                    print(f"Failed routes data: {routes}")
+                except Exception:
+                    print(f"Error predicting temperature/yield for {route_name}, product {product}", file=sys.stderr)
+                    traceback.print_exc()
 
 
 class Precursor():
