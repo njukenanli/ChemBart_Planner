@@ -35,7 +35,8 @@ class CBRetro():
         self.model.BartNN.share_memory()
 
     def _token_length(self, smiles):
-        tokens = self.model.tokenizer.encoder("<cls>" + smiles)
+        # Count even oversized inputs so the caller can handle the model limit.
+        tokens = self.model.tokenizer.encoder("<cls>" + smiles, alllen=len(smiles) + 2)
         if len(tokens) == 0:
             raise ValueError("Molecule could not be tokenized within the model input limit")
         return len(tokens[0]) - 2  # Exclude <cls> and <end>; empty SMILES has length 0.
@@ -91,10 +92,12 @@ class CBRetro():
         return out
 
     def reagent(self, reactant, product, k=50, lock = None, max_len=1018):
-        """Predict reagents using a width-k beam (default 50)."""
+        """Predict reagents, or return an empty reagent if no tokens fit."""
         # Reserve <cls>, reactant, both separators, product, <end>, and <n01>.
         max_len = min(max_len, self.model.config.max_position_embeddings
                       - 1 - self._token_length(reactant) - 2 - self._token_length(product) - 1 - 1)
+        if max_len < 1:
+            return [["", 0.0]]
         out = self._predict(
             reactant+"><msk>>"+product, "<cls>"+reactant+">", lock, k, max_len,
         )
@@ -119,6 +122,8 @@ class CBRetro():
         # Reserve <cls>, reactant, reagent, both separators, <end>, and <n01>.
         max_len = min(max_len, self.model.config.max_position_embeddings
                       - 1 - self._token_length(reactant) - 1 - self._token_length(reagent) - 1 - 1 - 1)
+        if max_len < 1:
+            return []
         out = self._predict(
             reactant+">"+reagent+"><msk>",
             "<cls>"+reactant+">"+reagent+">", lock, k, max_len,

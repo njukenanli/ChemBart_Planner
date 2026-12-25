@@ -19,7 +19,7 @@ class utils():
                 newlist.append(part)
         if not newlist:
             return None
-        return ".".join(newlist)
+        return ".".join(sorted(newlist))
 
     @staticmethod
     def weak_compare(str1, str2):

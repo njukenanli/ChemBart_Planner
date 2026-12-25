@@ -16,7 +16,13 @@ import shutil
 import sys
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.request import urlopen
+from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
+
+try:
+    from huggingface_hub.utils import build_hf_headers
+except ImportError:
+    build_hf_headers = None
 
 # Support the documented direct-script invocation from the project root.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -59,8 +65,14 @@ def _download(url: str, destination: Path, force: bool, timeout: int = 60) -> bo
     destination.parent.mkdir(parents=True, exist_ok=True)
     temp_path = destination.with_suffix(destination.suffix + ".part")
 
+    request = Request(url)
+    if urlsplit(url).netloc == "huggingface.co" and request.type == "https" and build_hf_headers:
+        # Keep the Hub token off redirects to external download hosts.
+        for name, value in build_hf_headers().items():
+            request.add_unredirected_header(name, value)
+
     try:
-        with urlopen(url, timeout=timeout) as response, temp_path.open("wb") as fout:
+        with urlopen(request, timeout=timeout) as response, temp_path.open("wb") as fout:
             shutil.copyfileobj(response, fout)
     except (HTTPError, URLError, TimeoutError) as exc:
         if temp_path.exists():

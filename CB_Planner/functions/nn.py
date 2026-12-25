@@ -31,37 +31,40 @@ class PV():
         return
 
     
-    def GenChildnodePolicy(self, smi):
-        '''
-        NODE GenChildnodePolicy(string)
-        '''
-        #SL
+    def GenChildnodePolicy(self, smi, ancestors=frozenset()):
+        """Remove reactions that revisit any ancestor before reagent prediction."""
         raw_ans = self.backward.precursor(smi, self.lock1, sampling_method=self.sampling_method, num_samples=self.num_samples, top_k=self.k, top_p=self.p)
-        state_dict = dict()
-        temp = 0
-        for idx in range(len(raw_ans)):
-            temp += raw_ans[idx][1]
-        for idx in range(len(raw_ans)):
-            raw_ans[idx][1] = raw_ans[idx][1]/temp
-        for i in raw_ans:
-            precursor = utils.canonize(i[0])
-            if (precursor is not None) and (not utils.weak_compare(precursor, smi)):
-                if precursor in state_dict:
-                    state_dict[precursor] += i[1]
-                else:
-                    state_dict[precursor] = i[1]
-            else:
+        blocked = {mol for ancestor in ancestors for mol in ancestor.split(".")}
+        candidates = []
+        for smiles, prob in raw_ans:
+            precursor = utils.canonize(smiles)
+            if precursor is None or utils.weak_compare(precursor, smi):
                 continue
+            if blocked.isdisjoint(precursor.split(".")):
+                candidates.append((precursor, prob))
+        if not candidates:
+            return NODE(childlist=[], reagent=[], Plist=[], V=None)
+
+        state_dict = {}
+        temp = sum(prob for _, prob in candidates)
+        for precursor, prob in candidates:
+            state_dict[precursor] = state_dict.get(precursor, 0.0) + prob / temp
         childlist = []
         reagent = []
         Plist = []
         for precursor in state_dict:
-            agt = self.agent.reagent(precursor, smi, 1, self.lock2)[0][0]
-            agt = utils.canonize(agt, True)
-            prodlist = self.forward.product(precursor, agt, 3, self.lock3)
+            agt = self.agent.reagent(precursor, smi, 10, self.lock2)[0][0]
+            if agt:
+                agt = utils.canonize(agt, True)
+            prodlist = self.forward.product(precursor, agt, 10, self.lock3)
             for prod, prob in prodlist:
                 prod = utils.canonize(prod, True)
                 if (prod is not None) and utils.weak_compare(prod, smi):
+                    # Canonicalization can expand a reaction beyond the scoring models' limit.
+                    # The temperature/yield input includes all policy tokens plus reagent and <n01>.
+                    reaction = f"{precursor}>{agt or ''}>{smi}<n01><end>"
+                    if len(self.rl.tokenizer.encoder(reaction)) == 0:
+                        break
                     childlist.append(precursor)
                     reagent.append(agt)
                     Plist.append(state_dict[precursor])
@@ -111,8 +114,9 @@ class PV():
 
         # Step 3: 使用 agent.reagent() 预测试剂
         for precursor in state_dict:
-            agt = self.agent.reagent(precursor, smi, 1, self.lock2)[0][0]
-            agt = utils.canonize(agt, True)
+            agt = self.agent.reagent(precursor, smi, 10, self.lock2)[0][0]
+            if agt:
+                agt = utils.canonize(agt, True)
             childlist.append(precursor)
             reagent.append(agt)
             Plist.append(state_dict[precursor])

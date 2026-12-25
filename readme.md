@@ -20,7 +20,7 @@ We recommend using conda to set up the environment. The environment.yml file is 
 
 ```bash
 conda env create -f environment.yml
-conda activate myproject
+conda activate chembart
 ```
 
 Typical installation time on a Linux machine: 10 min.
@@ -94,7 +94,9 @@ For background running,
 
 
 ## Results ##
-The computation results are in the directory "answer". The name of each result file is ‘answer \_ target molecule index \_ target molecule SMILES \_ route \_ alternative route index for this molecule’ and each file shows a route. In each file, it first shows whether the route design is successful and the total probability of the route (the product of the probabilities of each step); then the synthesis route, which is expanded in the format of ‘target molecule: {its  precursors respectively}’; and finally, the information of each step, including the reagents, the temperature, and the yield, which are predicted by our pre-trained and fine-tuned model.
+The planner saves each route in `answer/answer_<target_index>_<target_SMILES>_route_<route_index>`. Each file includes the success status, route probability, synthesis tree, and predicted reagents, temperature, and yield for each reaction.
+
+The route probability is the **geometric mean** of the step probabilities. A step receives a probability of `1.0` if all its precursors are terminal molecules. Otherwise, the planner uses the selected reaction’s probability from the MCTS visit distribution.
 
 If you set to retain MCTS process data for RL in config.py, the train data would also be saved here. The format is "[[product molecule, precursor list], [value, policy]]".
 

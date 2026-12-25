@@ -17,8 +17,8 @@ class MY_MCTS(MCTS_BASE):
         self.pv = pv
         super().__init__(gen_choice = self.gen_choice, is_end = self.is_end, gen_value = self.gen_value, **params)
         return
-    def gen_choice(self, status):
-        return self.pv.GenChildnodePolicy(status)
+    def gen_choice(self, status, ancestors=frozenset()):
+        return self.pv.GenChildnodePolicy(status, ancestors)
     def gen_value(self, status):
         return self.pv.Value(status)
     def is_end(self, status):

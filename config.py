@@ -19,8 +19,8 @@ config = \
             # params for computing
             "mcts": {
                 #"mcts_times": 50, # iteration time per step
-                "mcts_times": 10,
-                "max_route_len": 8, # the max length of the route designed, if the program exceeds the limit but still haven't finished, return failed.
+                "mcts_times": 20,
+                "max_route_len": 12, # the max length of the route designed, if the program exceeds the limit but still haven't finished, return failed.
                 "max_search_depth": 8, # the max depth of DFS in MCTS
                 "temp_coef" : 1.0, # the temperature coefficient of policy 
                 "Cpuct" : 1.0, # the Cpuct coeeficient in mcts
@@ -35,10 +35,10 @@ config = \
                 "rl_dev": "cuda:3", # device to load RL model (fine-tuned model)
                 "temp_yield_dev": "cuda:0", # device to load model for temperature and yield prediction (fine-tuned model)
                 #"choiceperstep": 50, # num of choices generated in each node in the tree.
-                "sampling_method": 'top_p', #'top_k' / 'top_p' / 'beam'
+                "sampling_method": 'beam', #'top_k' / 'top_p' / 'beam'
                 "topk": 10,
                 "topp": 0.9,
-                "num_samples": 50,
+                "num_samples": 50, # topk and topp are ignored in beam mode.
                 #"temperature":1.0
             },
 
