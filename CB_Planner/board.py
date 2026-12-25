@@ -1,5 +1,6 @@
 import os, sys, json
 import traceback
+from queue import Queue
 sys.path.append(os.path.dirname(os.path.abspath(__file__))+"/functions/ChemBart")
 from CB_Planner.functions.mcts_base import MCTS_BASE
 from CB_Planner.functions.nn import PV, TY
@@ -50,11 +51,18 @@ class CB_Planner():
             sampling_method = nn_config["sampling_method"],
             num_samples = nn_config["num_samples"],
         )
-        routes = dict()
+        ty = TY(ty_path = paths["ty_path"], dev = nn_config["temp_yield_dev"])
+        results = [None] * len(tasklist)
+
+        def finish_target(i, target_routes):
+            ty.AddTemperatureYield(target_routes)
+            self.save_to_file(target_routes)
+            results[i] = target_routes
+
         if len(tasklist) == 1 or (not self.config["parallel"]["process_parallel"]):
             for i, (target, alternatives) in enumerate(tasklist):
                 try:
-                    routes.update(self.paraller_unit(pv, target, i, alternatives))
+                    finish_target(i, self.paraller_unit(pv, target, i, alternatives))
                 except Exception:
                     print(f"Error planning target {i} ({target}), skipping", file=sys.stderr)
                     traceback.print_exc()
@@ -68,23 +76,28 @@ class CB_Planner():
                 pv.share_memory(*locklist)
                 with Pool(self.config["parallel"]["pool_size"]) as pool:
                     res = []
-                    for i in range(len(tasklist)):
-                        res.append(pool.apply_async(self.paraller_unit, (pv, tasklist[i][0], i, tasklist[i][1], train_data_lock)))
+                    completed = Queue()
+                    for i, (target, alternatives) in enumerate(tasklist):
+                        def notify(_, idx=i):
+                            completed.put(idx)
+                        res.append(pool.apply_async(
+                            self.paraller_unit, (pv, target, i, alternatives, train_data_lock),
+                            callback=notify, error_callback=notify,
+                        ))
                     pool.close()
-                    for i, result in enumerate(res):
+                    for _ in res:
+                        i = completed.get()
                         try:
-                            routes.update(result.get())
+                            finish_target(i, res[i].get())
                         except Exception:
                             print(f"Error planning target {i} ({tasklist[i][0]}), skipping", file=sys.stderr)
                             traceback.print_exc()
                     pool.join()
-        del pv
-        if not routes:
-            return routes
-        # process answer, add other reaction info...
-        ty = TY(ty_path = paths["ty_path"], dev = nn_config["temp_yield_dev"])
-        ty.AddTemperatureYield(routes)
-        del ty
+        # Preserve task order in the return value even when workers finish out of order.
+        routes = dict()
+        for target_routes in results:
+            if target_routes is not None:
+                routes.update(target_routes)
         return routes
     def save_to_file(self, routes):
         save_path = self.config["paths"]["save_path"]

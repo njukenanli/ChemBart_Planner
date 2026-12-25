@@ -33,7 +33,7 @@ config = \
                 "agt_dev": "cuda:1", # device to load reagent model (pre-trained model)
                 "pro_dev": "cuda:2", # device to load forward (round trip) model (pre-trained model)
                 "rl_dev": "cuda:3", # device to load RL model (fine-tuned model)
-                "temp_yield_dev": "cuda:0", # device to load model for temperature and yield prediction (fine-tuned model)
+                "temp_yield_dev": "cuda:1", # device to load model for temperature and yield prediction (fine-tuned model)
                 #"choiceperstep": 50, # num of choices generated in each node in the tree.
                 "sampling_method": 'beam', #'top_k' / 'top_p' / 'beam'
                 "topk": 10,
