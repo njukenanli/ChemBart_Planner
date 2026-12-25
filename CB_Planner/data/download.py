@@ -41,7 +41,7 @@ ASSETS = {
     },
     "basic_mol": {
         "url": "https://huggingface.co/datasets/ChemBart/Basic-Mols/resolve/main/basic_mol_canon.json",
-        "config_key": "bascic_mol",
+        "config_key": "basic_mol",
         "description": "Buyable molecule dataset",
     },
 }
@@ -98,7 +98,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     selected_keys = args.only or list(ASSETS.keys())
-    destinations = {key: Path(config[ASSETS[key]["config_key"]]) for key in selected_keys}
+    destinations = {key: Path(config["paths"][ASSETS[key]["config_key"]]) for key in selected_keys}
 
     print("Assets to download:")
     for key in selected_keys:

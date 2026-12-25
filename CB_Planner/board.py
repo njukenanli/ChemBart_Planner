@@ -31,13 +31,15 @@ class CB_Planner():
     def paraller_unit(self, pv, target, idx, alternatives, train_data_lock = None):
         root = utils.canonize(target)
         if root is None: return {"answers_"+str(idx)+"_"+target+"_route_0": [{"success" : -1 , "probability" : 0}, {target: "wrong smiles!"}, {target: "wrong smiles!"}]}
-        mcts = MY_MCTS(pv = pv, params = self.config["mcts"], basic_mol_path = self.config["bascic_mol"])
-        return mcts.play(root, idx, file_path = self.config["save_path"], alternatives = alternatives, train = self.config["getdata"]["train"], max_train_data_num = self.config["getdata"]["max_train_data_num"], train_data_lock = train_data_lock)
+        paths = self.config["paths"]
+        mcts = MY_MCTS(pv = pv, params = self.config["mcts"], basic_mol_path = paths["basic_mol"])
+        return mcts.play(root, idx, file_path = paths["save_path"], alternatives = alternatives, train = self.config["getdata"]["train"], max_train_data_num = self.config["getdata"]["max_train_data_num"], train_data_lock = train_data_lock)
     def plan(self, tasklist):
+        paths = self.config["paths"]
         nn_config = self.config["nn"]
         pv = PV(
-            chembart_path = self.config["chembart_path"],
-            rl_path = self.config["rl_path"],
+            chembart_path = paths["chembart_path"],
+            rl_path = paths["rl_path"],
             gen_dev = nn_config["gen_dev"],
             pro_dev = nn_config["pro_dev"],
             agt_dev = nn_config["agt_dev"],
@@ -69,14 +71,15 @@ class CB_Planner():
                         routes.update(i.get())
         del pv
         # process answer, add other reaction info...
-        ty = TY(ty_path = self.config["ty_path"], dev = nn_config["temp_yield_dev"])
+        ty = TY(ty_path = paths["ty_path"], dev = nn_config["temp_yield_dev"])
         ty.AddTemperatureYield(routes)
         del ty
         return routes
     def save_to_file(self, routes):
-        os.makedirs(self.config["save_path"], exist_ok=True)
+        save_path = self.config["paths"]["save_path"]
+        os.makedirs(save_path, exist_ok=True)
         for route_name in routes:
-            with open(os.path.join(self.config["save_path"], route_name.replace("/", "")), mode = "w+") as f:
+            with open(os.path.join(save_path, route_name.replace("/", "")), mode = "w+") as f:
                 print(route_name, file = f)
                 json.dump(routes[route_name][0], f, indent = True)
                 print("\nsynthesis route:", file = f)

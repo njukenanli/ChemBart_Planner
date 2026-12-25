@@ -1,11 +1,15 @@
 config = \
 {
-            "save_path": './answer' ,
-            "bascic_mol": "./CB_Planner/functions/ChemBart/data/basic_mol.json",
-            "chembart_path":'./CB_Planner/functions/ChemBart/model/Pretrained-Full.pth', 
-            # please use ChemBart pretrained on USPTO-FULL! We find though MIT dataset has better data quality but its smaller data size (1/3 of USPTO-full) makes generalizability very terrible and thus it's not suitable for large-scale out-of-scope prediction.
-            "rl_path":'./CB_Planner/functions/ChemBart/model/Policy-Value.pth',
-            "ty_path":'./CB_Planner/functions/ChemBart/model/Temperature-Yield.pth', 
+            "paths": {
+                "task_file": "./tasklist.json",
+                "save_path": './answer',
+                "basic_mol": "./CB_Planner/functions/ChemBart/data/basic_mol.json",
+                "chembart_path": './CB_Planner/functions/ChemBart/model/Pretrained-Full.pth',
+                # please use ChemBart pretrained on USPTO-FULL! We find though MIT dataset has better data quality but its smaller data size (1/3 of USPTO-full) makes generalizability very terrible and thus it's not suitable for large-scale out-of-scope prediction.
+                "rl_path": './CB_Planner/functions/ChemBart/model/Policy-Value.pth',
+                "ty_path": './CB_Planner/functions/ChemBart/model/Temperature-Yield.pth',
+            },
+
             # params for supervision
             "getdata": {
                 "train": False,  # retain search data for RL training or not

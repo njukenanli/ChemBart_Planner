@@ -52,7 +52,22 @@ Below we provide manual on multi-step retrosynthesis.
 ## Planning ##
 1.Target Molecules
 
-Put the target molecules you want to analyse in the tasklist.py file. Each molecule should be written in the form (SMILES expression, number of alternative routes you want to get). Usually the number of alternative routes is set to be around 1~3.
+Put the target molecules you want ChemBART to plan in the `tasklist.json` file, and specify the input file path in the `["paths"]["task_file"]` field in config.py. Each molecule entry should be written in the form (SMILES expression, number of alternative routes you want to get).
+```json
+[
+    [
+        "N[C@@H](C(Nc1ccc(c(ccc2)c3c2[nH]cc3)cc1)=O)CO",
+        2
+    ],
+    [
+        "CC(n(c1)nc2c1cccc2C(N)=O)C(N3CCN(CC3)c4ncc(C(F)(F)F)cn4)=O",
+        2
+    ],
+    ......
+]
+
+```
+Usually the number of alternative routes is set to be around 1~3.
 
 2.Config
 
