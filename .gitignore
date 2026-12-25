@@ -4,3 +4,4 @@ venv
 .venv
 *.pth
 *.json
+*.pdf

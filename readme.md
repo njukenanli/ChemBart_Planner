@@ -19,8 +19,9 @@ git clone https://github.com/njukenanli/ChemBART_Planner
 We recommend using conda to set up the environment. The environment.yml file is provided in the repository.
 
 ```bash
-conda env create -f environment.yml
-conda activate chembart
+python3.12 -m venv venv
+source venv/bin/activate
+pip install -r model/requirements.txt
 ```
 
 Typical installation time on a Linux machine: 10 min.
@@ -94,9 +95,7 @@ For background running,
 
 
 ## Results ##
-The planner saves each route in `answer/answer_<target_index>_<target_SMILES>_route_<route_index>`. Each file includes the success status, route probability, synthesis tree, and predicted reagents, temperature, and yield for each reaction.
-
-The route probability is the **geometric mean** of the step probabilities. A step receives a probability of `1.0` if all its precursors are terminal molecules. Otherwise, the planner uses the selected reaction’s probability from the MCTS visit distribution.
+The planner saves each route in `answer/answer_<target_index>_<target_SMILES>_route_<route_index>`. Each file includes the success status, route probability, synthesis tree, and predicted reagents, temperature, and yield for each reaction. The route probability is the **geometric mean** of the step probabilities. 
 
 If you set to retain MCTS process data for RL in config.py, the train data would also be saved here. The format is "[[product molecule, precursor list], [value, policy]]".
 
@@ -109,6 +108,21 @@ or in CB\_Planner/board.py after
 >     ty.AddTemperatureYield(routes)
 >     del ty
 
+### PDF Result Viewer
+
+Run the viewer from the repository root to generate a PDF to visualize a generated route.
+
+```bash
+# Convert all valid answer files under answer/
+python -m webserver_singlestep.pdf_viewer --input_dir answer --output_dir answer_pdf
+
+# Convert a single answer file
+python -m webserver_singlestep.pdf_viewer \
+    --answer_file "answer/answer_0_N[C@H](CO)C(=O)Nc1ccc(-c2cccc3[nH]ccc23)cc1_route_0" \
+    --output_dir answer_pdf
+```
+
+The viewer saves each PDF as `<answer_file_name>.pdf` and preserves subdirectories in batch mode.
 
 ## Reproducibility ##
 Experimental data reported in the paper, especially the synthesis route planning results, can be found in [./paper_original_data](./paper_original_data). The data is organized in jupyter notebook format so that you can easily execute each cell to reproduce our results. Planning a synthesis route typically takes 1 hour.
