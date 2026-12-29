@@ -32,7 +32,29 @@ class PV():
         self.lock4 = lock4
         return
 
-    
+    def _select_reagent(self, precursor, product):
+        for smiles, _ in self.agent.reagent(precursor, product, 10, self.lock2):
+            if not smiles:
+                return ""
+            reagent = utils.canonize(smiles, True)
+            if reagent and not utils.weak_compare(reagent, product):
+                return reagent
+        return ""
+
+    @staticmethod
+    def _unique_reactions(candidates):
+        # Ignore the precursor/reagent split when comparing reaction inputs.
+        reactions = {}
+        for precursor, reagent, prob in candidates:
+            key = frozenset(precursor.split(".") + (reagent.split(".") if reagent else []))
+            if key in reactions:
+                previous, previous_reagent, previous_prob = reactions[key]
+                prob += previous_prob
+                if len(previous) <= len(precursor):
+                    precursor, reagent = previous, previous_reagent
+            reactions[key] = (precursor, reagent, prob)
+        return reactions.values()
+
     def GenChildnodePolicy(self, smi, ancestors=frozenset()):
         """Remove reactions that revisit any ancestor before reagent prediction."""
         raw_ans = self.backward.precursor(smi, self.lock1, sampling_method=self.sampling_method, num_samples=self.num_samples, top_k=self.k, top_p=self.p)
@@ -51,13 +73,11 @@ class PV():
         temp = sum(prob for _, prob in candidates)
         for precursor, prob in candidates:
             state_dict[precursor] = state_dict.get(precursor, 0.0) + prob / temp
-        childlist = []
-        reagent = []
-        Plist = []
-        for precursor in state_dict:
-            agt = self.agent.reagent(precursor, smi, 10, self.lock2)[0][0]
-            if agt:
-                agt = utils.canonize(agt, True)
+
+        # Different precursor/reagent splits can produce different forward predictions.
+        validated = []
+        for precursor, generation_prob in state_dict.items():
+            agt = self._select_reagent(precursor, smi)
             prodlist = self.forward.product(precursor, agt, 10, self.lock3)
             for prod, prob in prodlist:
                 prod = utils.canonize(prod, True)
@@ -67,10 +87,16 @@ class PV():
                     reaction = f"{precursor}>{agt or ''}>{smi}<n01><end>"
                     if len(self.rl.tokenizer.encoder(reaction)) == 0:
                         break
-                    childlist.append(precursor)
-                    reagent.append(agt)
-                    Plist.append(state_dict[precursor])
+                    validated.append((precursor, agt, generation_prob))
                     break
+
+        childlist = []
+        reagent = []
+        Plist = []
+        for precursor, agt, generation_prob in self._unique_reactions(validated):
+            childlist.append(precursor)
+            reagent.append(agt)
+            Plist.append(generation_prob)
         self._normalize(Plist)
         #RL
         if childlist:
@@ -115,13 +141,12 @@ class PV():
         Plist = []
 
         # Step 3: 使用 agent.reagent() 预测试剂
-        for precursor in state_dict:
-            agt = self.agent.reagent(precursor, smi, 10, self.lock2)[0][0]
-            if agt:
-                agt = utils.canonize(agt, True)
+        candidates = ((precursor, self._select_reagent(precursor, smi), prob)
+                      for precursor, prob in state_dict.items())
+        for precursor, agt, generation_prob in self._unique_reactions(candidates):
             childlist.append(precursor)
             reagent.append(agt)
-            Plist.append(state_dict[precursor])
+            Plist.append(generation_prob)
 
         # Step 4: 再次归一化
         self._normalize(Plist)

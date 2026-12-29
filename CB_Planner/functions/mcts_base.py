@@ -1,11 +1,10 @@
 from typing import *
 import gc
 from inspect import signature
-from queue import Queue
 import heapq
 import json
 import os
-from copy import deepcopy
+from copy import copy, deepcopy
 from contextlib import nullcontext
 
 class NODE():
@@ -28,6 +27,26 @@ class NODE():
         self.Nlist = [0] * self.choice_len
         self.qlist = [0.0] * self.choice_len
         return
+
+    def legal_indices(self, root, ancestors):
+        # A full reaction is illegal if any precursor revisits the current path.
+        blocked = {mol for smi in ancestors | {root} for mol in smi.split(".")}
+        return [i for i, children in enumerate(self.childlist) if blocked.isdisjoint(children)]
+
+    def for_route(self, indices):
+        # Beam search must never see a blocked action, even as a zero-score fallback.
+        if len(indices) == self.choice_len:
+            return self
+        view = copy(self)
+        view.choice_len = len(indices)
+        view.childlist = [self.childlist[i] for i in indices]
+        if self.reagent is not None:
+            view.reagent = [self.reagent[i] for i in indices]
+        view.Plist = [self.Plist[i] for i in indices]
+        view.Nlist = [self.Nlist[i] for i in indices]
+        view.qlist = [self.qlist[i] for i in indices]
+        return view
+
     def __str__(self):
         return "childlist: {}, Nlist: {}\n".format(self.childlist, self.Nlist)
 
@@ -106,7 +125,7 @@ class MCTS_BASE():
     max_search_depth: int = 8
     mcts_times: int = 400
     update_method: str = 'avg'
-    search_space = dict() # map<(smiles, ancestors) : node>
+    search_space = dict() # map<smiles : node>
     NN_value = dict() # map<smiles : value by NN> 
     debug: bool = False # print process
     gen_choice: Callable # function defined by user in the child class
@@ -227,30 +246,6 @@ class MCTS_BASE():
                 maxindex = i
         return maxindex
 
-    def _discard(self, routelist):
-            q = Queue(maxsize = -1) #BFS
-            retained = set()
-            for route in routelist:
-                for s in route.states_to_solve:
-                    q.put((s, route.get_ancestors(s)))
-            while (not q.empty()):
-                nodev = q.get()
-                if nodev not in retained:
-                    retained.add(nodev)
-                    if nodev in self.search_space:
-                        mol, ancestors = nodev
-                        child_ancestors = ancestors | {mol}
-                        for branches in self.search_space[nodev].childlist:
-                            for next_state in branches:
-                                q.put((next_state, child_ancestors))
-            oldkeys = list(self.search_space.keys())
-            for key in oldkeys:
-                if key not in retained:
-                    self.search_space.pop(key)
-            del oldkeys, retained
-            gc.collect()
-            return
-
     def play(self, root, idx :int, file_path :str, alternatives: int = 1, train: bool = True, 
             max_train_data_num: int = 5000, train_data_lock = None):
         '''
@@ -264,7 +259,7 @@ class MCTS_BASE():
         ret = dict()
         #Step1 varify input need to be solved
         if self.is_end(root):
-            return {"answer_"+str(idx)+"_"+root+"_route_0": [{"success": 1, "probablity": 1.0}, {root: "basic mol"}, {root: "basic mol"}]}
+            return {"answer_"+str(idx)+"_"+root+"_route_0": [{"success": 1, "probability": 1.0}, {root: "basic mol"}, {root: "basic mol"}]}
         
         #Step2 prepare to solve
         routelist = [ROUTE(root, self.is_end, self.max_route_len)] # for multi_route design it would be expanded
@@ -398,10 +393,10 @@ class MCTS_BASE():
             if len(routelist) == 0 or routelist[0].mean_prob == 0.0:
                 break
 
-            #Step5 garbage collection: discard branches not selected
-            self._discard(routelist)
-        
-        #Step6 save output route and (Optional) RL train data
+            # A later route can rediscover any molecule. Retain its visits for this target.
+            gc.collect()
+
+        # Save output routes and optional RL training data.
         if alternatives > 0:
             finished_route.extend(routelist[0:alternatives])
         for route_idx in range(len(finished_route)):
@@ -441,33 +436,26 @@ class MCTS_BASE():
                     print(f"成功保存训练数据到：{os.path.abspath(save_path)}")  # 打印绝对路径确认
         return ret
 
-    def _get_node(self, root, ancestors):
-        key = (root, ancestors)
-        if key not in self.search_space:
+    def _get_node(self, root):
+        if root not in self.search_space:
+            # Generate once, independently of which path first reached this molecule.
             if self._accepts_ancestors:
-                node = self.gen_choice(root, ancestors=ancestors)
+                node = self.gen_choice(root, ancestors=frozenset())
             else:
-                # Legacy one-argument generators cannot filter during generation.
                 node = self.gen_choice(root)
-                blocked = ancestors | {root}
-                keep = [i for i, children in enumerate(node.childlist) if blocked.isdisjoint(children)]
-                if len(keep) != node.choice_len:
-                    priors = [node.Plist[i] for i in keep]
-                    total = sum(priors)
-                    node = NODE([node.childlist[i] for i in keep],
-                                [node.reagent[i] for i in keep] if node.reagent is not None else None,
-                                [p / total for p in priors] if total else priors, node.V)
-            self.search_space[key] = node
-        return self.search_space[key]
+            self.search_space[root] = node
+        return self.search_space[root]
 
     def _dfs_main(self, root, ancestors=frozenset()):
         ancestors = frozenset(ancestors)
-        new_node = (root, ancestors) not in self.search_space
-        node = self._get_node(root, ancestors)
+        new_node = root not in self.search_space
+        node = self._get_node(root)
+        legal = node.legal_indices(root, ancestors)
         if self.debug and new_node:
             print(f"\n[DFS_MAIN] Starting MCTS for root: {root}")
-            print(f"         Total branches: {len(node.childlist)}")
-            for i, (childs, p) in enumerate(zip(node.childlist, node.Plist)):
+            print(f"         Total branches: {len(legal)}")
+            for i in legal:
+                childs, p = node.childlist[i], node.Plist[i]
                 # 获取初始价值（用于调试）
                 v_init = self.gen_value(childs[0]) if childs else -1  # 取第一个前体估计
                 print(f"  Branch {i}: {childs} | P={p:.3f} | V_init≈{v_init:.3f}")
@@ -477,7 +465,8 @@ class MCTS_BASE():
         for count in range(self.mcts_times):
             self._dfs(root, 1, ancestors)
         
-        # 生成最终策略
+        # Normalize accumulated visits over just the choices allowed on this path.
+        node = node.for_route(legal)
         policy = [0.0] * node.choice_len
         for i in range(node.choice_len):
             policy[i] = node.Nlist[i] ** (1/self.temp_coef)
@@ -497,12 +486,12 @@ class MCTS_BASE():
         return (root, policy, node)
     
     def _dfs(self, root: str, depth: int, ancestors): 
-        node = self._get_node(root, ancestors)
+        node = self._get_node(root)
         node.N += 1
-
-        if not node.choice_len:
+        legal = node.legal_indices(root, ancestors)
+        if not legal:
             node.V = -1
-            return
+            return node.V
 
         # === Select: 打印 PUCT 计算过程 ===
         maxPUCT = -1e9
@@ -515,9 +504,11 @@ class MCTS_BASE():
             print(f"      {'-'*60}")
 
         sum_n = node.N
-        for i in range(node.choice_len):
+        # Renormalize only the allowed priors without mutating the shared node.
+        mass = sum(node.Plist[i] for i in legal) if len(legal) < node.choice_len else 1.0
+        for i in legal:
             childs = node.childlist[i]
-            p = node.Plist[i]
+            p = node.Plist[i] / mass if mass else 0.0
             n_sa = node.Nlist[i]
             q = node.qlist[i]
 
@@ -539,7 +530,7 @@ class MCTS_BASE():
             node.V = -0.99
             if self.debug:
                 print(f"      [!] All branches skipped (cycle or invalid)")
-            return 
+            return node.V
         # ===================================
 
         next_state_list = node.childlist[maxindex]
@@ -572,10 +563,9 @@ class MCTS_BASE():
 
         if sumv != -1:
             child_ancestors = ancestors | {root}
+            # A later sibling can visit the same node with a different set of legal actions.
             for next_state in rec_states:
-                self._dfs(next_state, depth+1, child_ancestors)
-            for next_state in rec_states:
-                vlist.append(self.search_space[next_state, child_ancestors].V)
+                vlist.append(self._dfs(next_state, depth+1, child_ancestors))
             sumv = self._gen_V(vlist)
             if self.debug:
                 print(f"        [BACKUP] Child V list: {[f'{v:.3f}' for v in vlist]} → Parent V = {sumv:.3f}")
@@ -592,4 +582,4 @@ class MCTS_BASE():
             print(f"      [BACKUP] Selected Branch {maxindex} → N+1, V={sumv:.3f}, Q: {old_q:.3f} → {new_q:.3f}")
         # ==============
 
-        return
+        return node.V

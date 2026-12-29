@@ -18,6 +18,7 @@ config = \
 
             # params for computing
             "mcts": {
+                "solve_input_basic_mols": False, # Search for routes even when the input target is a building block.
                 #"mcts_times": 50, # iteration time per step
                 "mcts_times": 20,
                 "max_route_len": 12, # the max length of the route designed, if the program exceeds the limit but still haven't finished, return failed.

@@ -232,7 +232,7 @@ class MCTS_BASE():
         ret = dict()
         #Step1 varify input need to be solved
         if self.is_end(root):
-            return {"answer_"+str(idx)+"_"+root+"_route_0": [{"success": 1, "probablity": 1.0}, {root: "basic mol"}, {root: "basic mol"}]}
+            return {"answer_"+str(idx)+"_"+root+"_route_0": [{"success": 1, "probability": 1.0}, {root: "basic mol"}, {root: "basic mol"}]}
         
         #Step2 prepare to solve
         routelist = [ROUTE(root, self.is_end, self.max_route_len)] # for multi_route design it would be expanded

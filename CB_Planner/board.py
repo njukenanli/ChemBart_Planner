@@ -17,15 +17,36 @@ class MY_MCTS(MCTS_BASE):
         with open(basic_mol_path) as f:
             self.end_set = set(json.load(f)) # this is buyable molecule set from Emolecules with chirality
         self.pv = pv
+        params = params.copy()
+        self.solve_input_basic_mols = params.pop("solve_input_basic_mols", False)
+        self.input_to_solve = None
         super().__init__(gen_choice = self.gen_choice, is_end = self.is_end, gen_value = self.gen_value, **params)
         return
+
+    def play(self, root, *args, **kwargs):
+        if not self.solve_input_basic_mols:
+            return super().play(root, *args, **kwargs)
+
+        # Limit the exclusion to this search, even if this instance is reused.
+        was_listed = root in self.end_set
+        self.input_to_solve = root
+        self.end_set.discard(root)
+        try:
+            return super().play(root, *args, **kwargs)
+        finally:
+            if was_listed:
+                self.end_set.add(root)
+            self.input_to_solve = None
+
     def gen_choice(self, status, ancestors=frozenset()):
         return self.pv.GenChildnodePolicy(status, ancestors)
     def gen_value(self, status):
         return self.pv.Value(status)
     def is_end(self, status):
-        res = utils.general_basic_mol(status) or (status in self.end_set)
-        return res
+        # The small-molecule shortcut is independent of the building-block set.
+        if status == self.input_to_solve:
+            return False
+        return utils.general_basic_mol(status) or (status in self.end_set)
 
 class CB_Planner():
     def __init__(self, config):
