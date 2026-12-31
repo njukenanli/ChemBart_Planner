@@ -16,8 +16,6 @@ Stable version: main branch
 git clone https://github.com/njukenanli/ChemBART_Planner
 ```
 
-We recommend using conda to set up the environment. The environment.yml file is provided in the repository.
-
 ```bash
 python3.12 -m venv venv
 source venv/bin/activate
@@ -63,8 +61,7 @@ Put the target molecules you want ChemBART to plan in the `tasklist.json` file, 
     [
         "CC(n(c1)nc2c1cccc2C(N)=O)C(N3CCN(CC3)c4ncc(C(F)(F)F)cn4)=O",
         2
-    ],
-    ......
+    ]
 ]
 
 ```
@@ -95,18 +92,11 @@ For background running,
 
 
 ## Results ##
-The planner saves each route in `answer/answer_<target_index>_<target_SMILES>_route_<route_index>`. Each file includes the success status, route probability, synthesis tree, and predicted reagents, temperature, and yield for each reaction. The route probability is the **geometric mean** of the step probabilities. 
+The planner saves each route in `answer/answer_<target_index>_<target_SMILES>_route_<route_index>`. Each file includes the success status, route probability, synthesis tree, and predicted reagents, temperature, and yield for each reaction. The route probability is the **geometric mean** of the step probabilities.
 
 If you set to retain MCTS process data for RL in config.py, the train data would also be saved here. The format is "[[product molecule, precursor list], [value, policy]]".
 
-If you would like to process the results after MCTS, add codes in main.py after 
-
->     ans = planner.plan(tasklist)
-
-or in CB\_Planner/board.py after
-
->     ty.AddTemperatureYield(routes)
->     del ty
+For further processing, use `all_generated_routes` in `main.py` after `planner.plan(tasklist)` returns. The planner saves each target's routes as it finishes.
 
 ### PDF Result Viewer
 

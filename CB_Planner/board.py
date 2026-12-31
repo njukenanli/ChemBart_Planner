@@ -38,8 +38,8 @@ class MY_MCTS(MCTS_BASE):
                 self.end_set.add(root)
             self.input_to_solve = None
 
-    def gen_choice(self, status, ancestors=frozenset()):
-        return self.pv.GenChildnodePolicy(status, ancestors)
+    def gen_choice(self, status):
+        return self.pv.GenChildnodePolicy(status)
     def gen_value(self, status):
         return self.pv.Value(status)
     def is_end(self, status):

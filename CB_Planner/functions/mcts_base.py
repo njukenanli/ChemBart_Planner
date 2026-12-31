@@ -1,6 +1,6 @@
 from typing import *
 import gc
-from inspect import signature
+from queue import Queue
 import heapq
 import json
 import os
@@ -152,13 +152,58 @@ class MCTS_BASE():
             self.states_to_solve = set()
         def __lt__(self, other):
             return self.prob >= other.prob
-        def creates_cycle(self, oldroute, returninfo):
-            # Siblings expanded together can form a cycle even after individual filtering.
-            reactions = oldroute.route.copy()
-            for (father, _, node), idx in zip(returninfo, self.childnode_idx):
-                reactions[father] = node.childlist[idx]
-            return any(father in oldroute.get_ancestors(father, reactions)
-                       for father, _, _ in returninfo)
+
+        def acyclic_variants(self, oldroute, returninfo, seen):
+            """Backtrack over cyclic choices without changing the beam or shared nodes."""
+            initial = tuple(self.childnode_idx)
+            # Each immutable tuple is a complete snapshot. A failed branch
+            # cannot alter the choices saved for the next substitution.
+            # Use a LIFO dict so each combination is pending at most once.
+            pending = {initial: None}
+            while pending:
+                choices, _ = pending.popitem()
+                if choices in seen:
+                    continue
+                seen.add(choices)
+                reactions = oldroute.route.copy()
+                for (father, _, node), idx in zip(returninfo, choices):
+                    reactions[father] = node.childlist[idx]
+                cyclic = [i for i, (father, _, _) in enumerate(returninfo)
+                          if father in oldroute.get_ancestors(father, reactions)]
+                if cyclic:
+                    # Push in reverse order so the weakest reaction is tried first,
+                    # with its highest-probability replacement first.
+                    cyclic.sort(key=lambda i: returninfo[i][1][choices[i]])
+                    for i in reversed(cyclic):
+                        policy = returninfo[i][1]
+                        for idx in sorted(range(len(policy)), key=policy.__getitem__):
+                            if idx == choices[i]:
+                                continue
+                            variant = choices[:i] + (idx,) + choices[i+1:]
+                            if variant not in seen:
+                                # Move an existing option to the top to preserve DFS order.
+                                pending.pop(variant, None)
+                                pending[variant] = None
+                    continue
+
+                if choices == initial:
+                    yield self
+                    return
+
+                # Rebuild from the parent since several substitutions may have
+                # changed the frontier, including reactions with zero visits.
+                repaired = copy(self)
+                repaired.childnode_idx = list(choices)
+                repaired.states_to_solve = set()
+                prob_prod = oldroute.mean_prob ** oldroute.route_len
+                for (_, policy, node), idx in zip(returninfo, choices):
+                    unresolved = [mol for mol in node.childlist[idx] if not oldroute.is_end(mol)]
+                    if unresolved:
+                        repaired.states_to_solve.update(unresolved)
+                        prob_prod *= policy[idx]
+                repaired.success = -1 if repaired.states_to_solve else 1
+                repaired.prob = prob_prod ** (1 / repaired.route_len)
+                yield repaired
 
         def gen_route(self, oldroute, returninfo):
             newroute = oldroute.deepcopy()
@@ -192,11 +237,6 @@ class MCTS_BASE():
         self.max_search_depth = max_search_depth
         self.mcts_times = mcts_times
         self.gen_choice = gen_choice
-        try:
-            self._accepts_ancestors = "ancestors" in signature(gen_choice).parameters
-        except (TypeError, ValueError):
-            # Some built-in one-argument callbacks have no inspectable signature.
-            self._accepts_ancestors = False
         self.gen_value = gen_value
         self.is_end = is_end
         self.update_method = update_method
@@ -246,6 +286,28 @@ class MCTS_BASE():
                 maxindex = i
         return maxindex
 
+    def _discard(self, routelist):
+            q = Queue(maxsize = -1) #BFS
+            retained = set()
+            for route in routelist:
+                for s in route.states_to_solve:
+                    q.put(s)
+            while (not q.empty()):
+                nodev = q.get()
+                if nodev not in retained:
+                    retained.add(nodev)
+                    if nodev in self.search_space:
+                        for branches in self.search_space[nodev].childlist:
+                            for next_state in branches:
+                                q.put(next_state)
+            oldkeys = list(self.search_space.keys())
+            for key in oldkeys:
+                if key not in retained:
+                    self.search_space.pop(key)
+            del oldkeys, retained
+            gc.collect()
+            return
+
     def play(self, root, idx :int, file_path :str, alternatives: int = 1, train: bool = True, 
             max_train_data_num: int = 5000, train_data_lock = None):
         '''
@@ -290,6 +352,16 @@ class MCTS_BASE():
                     routelist[a].train_data.extend([[[mol, node.childlist], [0, policy]]
                                                    for mol, policy, node in return_list[a]])
 
+                # A repaired combination can also occur later in the ordinary beam.
+                seen = set()
+                def add_to_beam(candidate, remaining):
+                    for variant in candidate.acyclic_variants(routelist[a], return_list[a], seen):
+                        new_route_list.append(variant)
+                        remaining -= 1
+                        if not remaining:
+                            break
+                    return remaining
+
                 #go to beam search
                 beam_count = alternatives
                 heaplist = [] 
@@ -319,9 +391,7 @@ class MCTS_BASE():
                 if not newroute.states_to_solve:
                     newroute.success = 1
                 newroute.prob = prob_prod**(1/newroute.route_len)
-                if not newroute.creates_cycle(routelist[a], return_list[a]):
-                    beam_count -= 1
-                    new_route_list.append(newroute)
+                beam_count = add_to_beam(newroute, beam_count)
                 # A rejected combination does not consume a beam slot.
                 top_nth_heap = []
                 while (beam_count > 0):
@@ -356,9 +426,7 @@ class MCTS_BASE():
                     if not newroute.states_to_solve:
                         newroute.success = 1
                     newroute.prob = prob_prod**(1/newroute.route_len)
-                    if not newroute.creates_cycle(routelist[a], return_list[a]):
-                        beam_count -= 1
-                        new_route_list.append(newroute)
+                    beam_count = add_to_beam(newroute, beam_count)
                 if beam_count == alternatives:
                     new_route_list.append(self.RouteRepresenter(0.0, a))
             beam_count = alternatives
@@ -394,6 +462,7 @@ class MCTS_BASE():
                 break
 
             # A later route can rediscover any molecule. Retain its visits for this target.
+            # self._discard(routelist)
             gc.collect()
 
         # Save output routes and optional RL training data.
@@ -439,11 +508,7 @@ class MCTS_BASE():
     def _get_node(self, root):
         if root not in self.search_space:
             # Generate once, independently of which path first reached this molecule.
-            if self._accepts_ancestors:
-                node = self.gen_choice(root, ancestors=frozenset())
-            else:
-                node = self.gen_choice(root)
-            self.search_space[root] = node
+            self.search_space[root] = self.gen_choice(root)
         return self.search_space[root]
 
     def _dfs_main(self, root, ancestors=frozenset()):
@@ -491,7 +556,7 @@ class MCTS_BASE():
         legal = node.legal_indices(root, ancestors)
         if not legal:
             node.V = -1
-            return node.V
+            return
 
         # === Select: 打印 PUCT 计算过程 ===
         maxPUCT = -1e9
@@ -530,7 +595,7 @@ class MCTS_BASE():
             node.V = -0.99
             if self.debug:
                 print(f"      [!] All branches skipped (cycle or invalid)")
-            return node.V
+            return
         # ===================================
 
         next_state_list = node.childlist[maxindex]
@@ -563,9 +628,10 @@ class MCTS_BASE():
 
         if sumv != -1:
             child_ancestors = ancestors | {root}
-            # A later sibling can visit the same node with a different set of legal actions.
             for next_state in rec_states:
-                vlist.append(self._dfs(next_state, depth+1, child_ancestors))
+                self._dfs(next_state, depth+1, child_ancestors)
+            for next_state in rec_states:
+                vlist.append(self.search_space[next_state].V)
             sumv = self._gen_V(vlist)
             if self.debug:
                 print(f"        [BACKUP] Child V list: {[f'{v:.3f}' for v in vlist]} → Parent V = {sumv:.3f}")
@@ -582,4 +648,4 @@ class MCTS_BASE():
             print(f"      [BACKUP] Selected Branch {maxindex} → N+1, V={sumv:.3f}, Q: {old_q:.3f} → {new_q:.3f}")
         # ==============
 
-        return node.V
+        return

@@ -55,17 +55,14 @@ class PV():
             reactions[key] = (precursor, reagent, prob)
         return reactions.values()
 
-    def GenChildnodePolicy(self, smi, ancestors=frozenset()):
-        """Remove reactions that revisit any ancestor before reagent prediction."""
+    def GenChildnodePolicy(self, smi):
         raw_ans = self.backward.precursor(smi, self.lock1, sampling_method=self.sampling_method, num_samples=self.num_samples, top_k=self.k, top_p=self.p)
-        blocked = {mol for ancestor in ancestors for mol in ancestor.split(".")}
         candidates = []
         for smiles, prob in raw_ans:
             precursor = utils.canonize(smiles)
             if precursor is None or utils.weak_compare(precursor, smi):
                 continue
-            if blocked.isdisjoint(precursor.split(".")):
-                candidates.append((precursor, prob))
+            candidates.append((precursor, prob))
         if not candidates:
             return NODE(childlist=[], reagent=[], Plist=[], V=None)
 

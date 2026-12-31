@@ -25,5 +25,6 @@ if __name__ == '__main__':
 
     from CB_Planner.board import CB_Planner
     planner = CB_Planner(config)
-    ans = planner.plan(tasklist)
-
+    all_generated_routes = planner.plan(tasklist)
+    # If you want to further process the generated routes,
+    # add your new processing codes here...
